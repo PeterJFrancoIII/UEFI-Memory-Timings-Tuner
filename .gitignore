@@ -1,0 +1,12 @@
+bin/
+obj/
+out/
+dist/
+.vs/
+*.user
+*.suo
+*.log
+*.rom
+*.bin
+!tests/**/*.bin
+.DS_Store
