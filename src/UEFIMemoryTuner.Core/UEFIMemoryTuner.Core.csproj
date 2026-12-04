@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <Version>0.1.0-alpha.1</Version>
+    <Version>0.1.0-alpha.2</Version>
     <Authors>Peter J. Franco III</Authors>
     <Description>Guarded UEFI memory timing inspection, planning, verification, and MCP engine.</Description>
   </PropertyGroup>

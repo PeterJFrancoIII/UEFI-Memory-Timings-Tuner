@@ -11,7 +11,7 @@ namespace UEFIMemoryTuner.Core.Backends;
 public sealed class WindowsUefiPersistentBackend : IPersistentFirmwareBackend
 {
     /// <summary>
-    /// Unconditionally disabled in v0.1.0-alpha.1 (read-only / dry-run alpha).
+    /// Unconditionally disabled in v0.1.0-alpha.2 (read-only / dry-run alpha).
     /// Not togglable by CLI flags, MCP arguments, or environment variables.
     /// Compiled writes will only be enabled in a future release after hardware qualification.
     /// </summary>
@@ -54,7 +54,7 @@ public sealed class WindowsUefiPersistentBackend : IPersistentFirmwareBackend
         if (!IsWriteCompiledEnabled)
         {
             return new UefiVariableWriteResult(false, 5,
-                "COMPILED_WRITE_DISABLED_ALPHA: This v0.1.0-alpha.1 release is read-only/dry-run until the compiled EXE write/rollback path is separately hardware-qualified.");
+                "COMPILED_WRITE_DISABLED_ALPHA: This v0.1.0-alpha.2 release is read-only/dry-run until the compiled EXE write/rollback path is separately hardware-qualified.");
         }
 
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))

@@ -13,7 +13,7 @@ public static class Program
     {
         var engine = new TuningEngine(
             new WindowsHardwareDetector(),
-            new WindowsUefiPersistentBackend(), // v0.1.0-alpha.1: compiled writes unconditionally disabled
+            new WindowsUefiPersistentBackend(), // v0.1.0-alpha.2: compiled writes unconditionally disabled
             new NullRuntimeTimingBackend(),
             new SystemMemoryDiagnostics());
 
@@ -119,7 +119,7 @@ public static class Program
     private static void PrintUsage()
     {
         Console.WriteLine("""
-            UEFIMemoryTuner v0.1.0-alpha.1 (Read-Only / Dry-Run Alpha)
+            UEFIMemoryTuner v0.1.0-alpha.2 (Read-Only / Dry-Run Alpha)
             Usage:
               UEFIMemoryTuner detect
               UEFIMemoryTuner capabilities

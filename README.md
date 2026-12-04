@@ -1,6 +1,6 @@
 # UEFI Memory Tuner
 
-> **Status: `v0.1.0-alpha.1` (Read-Only / Dry-Run Alpha, Unsigned Windows x64 Binary)**  
+> **Status: `v0.1.0-alpha.2` (Read-Only / Dry-Run Alpha, Unsigned Windows x64 Binary)**  
 > Guarded, profile-driven UEFI memory timing inspection, planning, verification, benchmarking, and local stdio **MCP (Model Context Protocol)** server for OEM desktops with hidden UEFI Setup forms.
 
 ## Overview
@@ -10,7 +10,7 @@ Many OEM desktops (such as the Lenovo Legion T5 28IMB05 / B460) ship Intel Refer
 - **Immutable Versioned Profiles:** Unknown hardware returns `UNSUPPORTED_PROFILE` (read-only inventory only).
 - **Dry-Run Default & HMAC-Signed Local Owner Approvals:** No agent or MCP client can mint or forge an approval token.
 - **Realtime-First Separation (`IRuntimeTimingBackend` vs `IPersistentFirmwareBackend`):** Never silently falls back from a no-reboot live request to a persistent reboot-required write (`--no-reboot` returns `LIVE_UNSUPPORTED` when no qualified live runtime provider exists).
-- **Compiled Alpha Write Gate:** In `v0.1.0-alpha.1`, the compiled `UEFIMemoryTuner.exe` ships with writes disabled (`COMPILED_WRITE_DISABLED_ALPHA`) until the compiled binary write/rollback path is separately hardware-qualified.
+- **Compiled Alpha Write Gate:** In `v0.1.0-alpha.2`, the compiled `UEFIMemoryTuner.exe` ships with writes disabled (`COMPILED_WRITE_DISABLED_ALPHA`) until the compiled binary write/rollback path is separately hardware-qualified.
 - **Strict Provenance Separation:** Always distinguishes *requested* UEFI values, *firmware-derived* post-boot mirror bytes, and *independently observed* IMC timings.
 
 ## Quickstart (Windows x64)

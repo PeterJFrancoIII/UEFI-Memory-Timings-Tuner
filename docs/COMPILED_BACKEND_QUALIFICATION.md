@@ -1,6 +1,6 @@
 # Compiled Backend Hardware Qualification Plan (WO10)
 
-Prior PowerShell prototype testing on `lenovo-legion-t5-28imb05-o4nkt1ea-v1` does **not** qualify the compiled C# binary's write/rollback path. Therefore, `v0.1.0-alpha.1` ships with compiled writes unconditionally disabled (`COMPILED_WRITE_DISABLED_ALPHA`).
+Prior PowerShell prototype testing on `lenovo-legion-t5-28imb05-o4nkt1ea-v1` does **not** qualify the compiled C# binary's write/rollback path. Therefore, `v0.1.0-alpha.2` ships with compiled writes unconditionally disabled (`COMPILED_WRITE_DISABLED_ALPHA`).
 
 ## Minimal Acceptance Sequence for a Future Writable Release
 Qualification applies strictly to exact profile `lenovo-legion-t5-28imb05-o4nkt1ea-v1` (`90NC00JBUS` / `LENOVO 3717` / `O4NKT1EA` / `2x8 GB M378A1K43DB2-CVF`) under a separate, explicitly operator-authorized maintenance window:

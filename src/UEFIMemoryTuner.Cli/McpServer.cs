@@ -85,7 +85,7 @@ public sealed class McpServer
                 {
                     protocolVersion = "2024-11-05",
                     capabilities = new { tools = new { listChanged = false } },
-                    serverInfo = new { name = "uefi-memory-tuner", version = "0.1.0-alpha.1" }
+                    serverInfo = new { name = "uefi-memory-tuner", version = "0.1.0-alpha.2" }
                 }),
                 "tools/list" => OkResponse(idNode, new { tools = BuildToolList() }),
                 "tools/call" => HandleToolCall(idNode, root),

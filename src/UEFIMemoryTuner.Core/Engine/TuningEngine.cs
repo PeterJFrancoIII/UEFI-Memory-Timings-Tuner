@@ -79,7 +79,7 @@ public sealed class TuningEngine
 
         var writeNotice = _persistent.IsWriteCompiledEnabled
             ? "Compiled persistent write path enabled (requires signed local owner approval)."
-            : "v0.1.0-alpha.1 READ-ONLY/DRY-RUN ALPHA: Compiled write path is disabled until separately hardware-qualified.";
+            : "v0.1.0-alpha.2 READ-ONLY/DRY-RUN ALPHA: Compiled write path is disabled until separately hardware-qualified.";
 
         return new EngineResponse<TuningCapabilityReport>(
             TuningStatus.OK,
