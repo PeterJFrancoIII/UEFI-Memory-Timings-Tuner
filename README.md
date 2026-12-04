@@ -24,13 +24,17 @@ Many OEM desktops (such as the Lenovo Legion T5 28IMB05 / B460) ship Intel Refer
 # 3. Read current UEFI SaSetup timings (run from elevated Administrator prompt)
 .\UEFIMemoryTuner.exe inspect
 
-# 4. Stage a dry-run tuning plan (never mutates hardware)
-.\UEFIMemoryTuner.exe plan memory_profile=1 tCL=18
+# 4. Stage a dry-run tuning plan to a file (never mutates hardware)
+.\UEFIMemoryTuner.exe plan memory_profile=1 tCL=18 --out plan.json
 
-# 5. Run affinity-pinned 7-repetition memory benchmark
+# 5. Authorize interactively at a physical console (optional for dry-run verification)
+.\UEFIMemoryTuner.exe authorize --plan-file plan.json --out approval.json --confirm-maintenance --accept-recovery-risk --accept-experimental-spd
+.\UEFIMemoryTuner.exe apply --plan-file plan.json --approval-file approval.json --dry-run
+
+# 6. Run affinity-pinned 7-repetition memory benchmark
 .\UEFIMemoryTuner.exe benchmark
 
-# 6. Start local stdio MCP server (logs to stderr only)
+# 7. Start local stdio MCP server (logs to stderr only)
 .\UEFIMemoryTuner.exe mcp
 ```
 

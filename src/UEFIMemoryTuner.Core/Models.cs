@@ -60,6 +60,7 @@ public sealed record TimingFieldSpec(
     bool Writable,
     bool FirmwareOwnedMirror,
     int? MirrorOffset,
+    int? MirrorSourceOffset,
     string Unit,
     string Description,
     TestQualificationLevel QualificationLevel);
@@ -163,10 +164,14 @@ public sealed record TransactionJournalEntry(
     string WrittenTargetSha256,
     string? PostBootObservedSha256,
     string BaselineBackupPath,
+    string TargetBackupPath,
+    string WriteBootSessionId,
+    string BaselineRiskClass,
     string Status,
     DateTimeOffset TimestampUtc);
 
 public sealed record IntegrityTestResult(
+    int RequestedMb,
     int AllocatedMb,
     int Passes,
     long ErrorCount,

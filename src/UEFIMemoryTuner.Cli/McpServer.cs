@@ -8,7 +8,7 @@ namespace UEFIMemoryTuner.Cli;
 /// <summary>
 /// Conformant local stdio JSON-RPC 2.0 Model Context Protocol (MCP) server.
 /// Logs strictly to stderr; stdout is reserved for newline-delimited JSON-RPC frames.
-/// No network listener, no shell tools, no raw offset/variable write tools.
+/// No network listener, no shell tools, no approval minting, no raw offset/variable write tools.
 /// </summary>
 public sealed class McpServer
 {
@@ -76,7 +76,7 @@ public sealed class McpServer
             var method = methodEl.GetString()!;
             if (method == "notifications/initialized")
             {
-                return null; // Notification: no response
+                return null;
             }
 
             return method switch
@@ -116,6 +116,7 @@ public sealed class McpServer
                 "plan_tuning" => HandlePlanTuning(args),
                 "apply_approved_plan" => HandleApplyPlan(args, expectRollback: false),
                 "verify_tuning" => _engine.VerifyTuning(GetOptionalString(args, "transactionId")),
+                "run_integrity_test" => _engine.RunIntegrityCheck(GetOptionalInt(args, "maxSizeMb", 512)),
                 "run_benchmark" => _engine.RunBenchmark(
                     GetOptionalInt(args, "warmups", 2),
                     GetOptionalInt(args, "repetitions", 7)),
@@ -232,6 +233,14 @@ public sealed class McpServer
         {
             type = "object",
             properties = new { transactionId = new { type = "string" } }
+        }),
+        Tool("run_integrity_test", "Run bounded user-mode 4-pass memory integrity test (64..2048 MiB, <=50% free RAM; provisional only, not long-term proof).", new
+        {
+            type = "object",
+            properties = new
+            {
+                maxSizeMb = new { type = "integer", minimum = 64, maximum = 2048 }
+            }
         }),
         Tool("run_benchmark", "Run affinity-pinned memory latency and stream copy bandwidth benchmark with warmups and dispersion stats.", new
         {

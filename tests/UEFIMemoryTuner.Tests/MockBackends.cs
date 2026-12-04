@@ -17,6 +17,25 @@ internal sealed class MockHardwareDetector : IHardwareDetector
         ]);
 }
 
+internal sealed class MockHostEnvironment : IHostEnvironment
+{
+    public string? MachineUniqueIdHash { get; set; } = "MACHINE_A_SHA256_HEX_UNIQUE_ID";
+    public string BootSessionId { get; set; } = "boot-001";
+    public long? AvailablePhysicalMemoryMb { get; set; } = 6000;
+    public string ProtectedAuthDirectory { get; }
+
+    public MockHostEnvironment(string authDir)
+    {
+        ProtectedAuthDirectory = authDir;
+        Directory.CreateDirectory(authDir);
+    }
+
+    public string? GetMachineUniqueIdHash() => MachineUniqueIdHash;
+    public string GetBootSessionId() => BootSessionId;
+    public long? GetAvailablePhysicalMemoryMb() => AvailablePhysicalMemoryMb;
+    public string GetProtectedAuthDirectory() => ProtectedAuthDirectory;
+}
+
 internal sealed class MockPersistentBackend : IPersistentFirmwareBackend
 {
     public bool IsWriteCompiledEnabled { get; set; } = true;
@@ -24,7 +43,9 @@ internal sealed class MockPersistentBackend : IPersistentFirmwareBackend
     public uint Attributes { get; set; } = 0x7;
     public bool DenyWrites { get; set; }
     public bool CorruptReadbackAfterWrite { get; set; }
+    public bool FailReadbackAfterWrite { get; set; }
     public int WriteCallCount { get; private set; }
+    public Action? OnBeforeWrite { get; set; }
 
     public UefiVariableReadResult ReadVariable(string name, string guid, int maxBufferSize = 4096)
         => new(true, (byte[])Buffer.Clone(), Attributes, 0, null);
@@ -32,12 +53,18 @@ internal sealed class MockPersistentBackend : IPersistentFirmwareBackend
     public UefiVariableWriteResult WriteVariable(string name, string guid, byte[] data, uint attributes)
     {
         WriteCallCount++;
+        OnBeforeWrite?.Invoke();
         if (!IsWriteCompiledEnabled) return new(false, 5, "COMPILED_WRITE_DISABLED_ALPHA");
         if (DenyWrites) return new(false, 5, "ERROR_ACCESS_DENIED (firmware rejected write)");
         Buffer = (byte[])data.Clone();
         if (CorruptReadbackAfterWrite) Buffer[0x010] ^= 0x01;
         return new(true, 0, null);
     }
+
+    public UefiVariableReadResult ReadVariableWithPostWriteFault(string name, string guid)
+        => FailReadbackAfterWrite
+            ? new(false, Array.Empty<byte>(), 0, 5, "Simulated immediate readback I/O failure")
+            : ReadVariable(name, guid);
 
     public static byte[] CreateDefaultSaSetup()
     {
@@ -60,10 +87,30 @@ internal sealed class MockPersistentBackend : IPersistentFirmwareBackend
     }
 }
 
+internal sealed class FailReadbackWrapperBackend : IPersistentFirmwareBackend
+{
+    private readonly MockPersistentBackend _inner;
+    private bool _wrote;
+    public FailReadbackWrapperBackend(MockPersistentBackend inner) => _inner = inner;
+    public bool IsWriteCompiledEnabled => _inner.IsWriteCompiledEnabled;
+
+    public UefiVariableReadResult ReadVariable(string name, string guid, int maxBufferSize = 4096)
+        => (_wrote && _inner.FailReadbackAfterWrite)
+            ? new(false, Array.Empty<byte>(), 0, 5, "Simulated immediate readback failure after write")
+            : _inner.ReadVariable(name, guid, maxBufferSize);
+
+    public UefiVariableWriteResult WriteVariable(string name, string guid, byte[] data, uint attributes)
+    {
+        var r = _inner.WriteVariable(name, guid, data, attributes);
+        if (r.Success) _wrote = true;
+        return r;
+    }
+}
+
 internal sealed class MockDiagnostics : IMemoryDiagnostics
 {
-    public IntegrityTestResult RunIntegrityTest(int maxSizeMb = 512) =>
-        new(maxSizeMb, 4, 0, 0.5, true, "Mock integrity pass.");
+    public IntegrityTestResult RunIntegrityTest(int maxSizeMb = 512, long? availablePhysicalMb = null) =>
+        new(maxSizeMb, Math.Min(maxSizeMb, (int)((availablePhysicalMb ?? 6000) / 2)), 4, 0, 0.5, true, "Mock integrity pass.");
 
     public BenchmarkResult RunBenchmark(int warmups = 2, int repetitions = 7) =>
         new(warmups, repetitions, 32, 64, "Mock",

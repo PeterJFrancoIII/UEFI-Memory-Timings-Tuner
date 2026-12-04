@@ -11,11 +11,15 @@ namespace UEFIMemoryTuner.Core.Backends;
 public sealed class WindowsUefiPersistentBackend : IPersistentFirmwareBackend
 {
     /// <summary>
-    /// Unconditionally disabled in v0.1.0-alpha.2 (read-only / dry-run alpha).
-    /// Not togglable by CLI flags, MCP arguments, or environment variables.
-    /// Compiled writes will only be enabled in a future release after hardware qualification.
+    /// Unconditionally disabled in public alpha builds (not togglable by CLI args,
+    /// MCP parameters, or environment variables). Only enabled in dedicated internal
+    /// qualification builds compiled with INTERNAL_QUALIFICATION_BUILD.
     /// </summary>
+#if INTERNAL_QUALIFICATION_BUILD
+    public bool IsWriteCompiledEnabled => true;
+#else
     public bool IsWriteCompiledEnabled => false;
+#endif
 
     public WindowsUefiPersistentBackend()
     {

@@ -23,6 +23,7 @@
 | `plan_tuning` | Read-only | Stage semantic/byte diff & hashes; supports `noRebootOnly=true` (`LIVE_UNSUPPORTED` if unavailable) |
 | `apply_approved_plan` | Guarded | Requires HMAC-signed local owner approval token (`dryRun` defaults to `true`) |
 | `verify_tuning` | Read-only | Verify post-boot UEFI variable state & firmware-owned mirror normalization |
+| `run_integrity_test` | Read-only | Bounded 4-pass user-mode memory integrity check (`64..2048` MiB, <=50% free RAM; provisional only) |
 | `run_benchmark` | Read-only | Run affinity-pinned warmup + N-rep latency and stream copy BW benchmark |
 | `plan_rollback` | Read-only | Stage exact same-device rollback from local backup & journal |
 | `rollback_approved_plan` | Guarded | Apply staged rollback with signed local owner approval (`dryRun` defaults to `true`) |

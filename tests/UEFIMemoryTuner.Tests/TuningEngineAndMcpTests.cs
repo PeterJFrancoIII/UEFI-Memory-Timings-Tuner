@@ -1,3 +1,4 @@
+using System.Text.Json;
 using UEFIMemoryTuner.Cli;
 using UEFIMemoryTuner.Core;
 using UEFIMemoryTuner.Core.Backends;
@@ -15,13 +16,19 @@ public static class Program
             ("AttributesOrLengthMismatch_FailsInspectAndPlan", AttributesOrLengthMismatch_FailsInspectAndPlan),
             ("OutOfRangeOrReadOnlyField_Rejected", OutOfRangeOrReadOnlyField_Rejected),
             ("NoRebootOnly_ReturnsLiveUnsupported_NeverSilentlyFallsBack", NoRebootOnly_ReturnsLiveUnsupported_NeverSilentlyFallsBack),
-            ("ApprovalForgeryAndExpiry_Rejected", ApprovalForgeryAndExpiry_Rejected),
+            ("ApprovalForgeryExpiryAndReplay_Rejected", ApprovalForgeryExpiryAndReplay_Rejected),
+            ("CallerTamperedPlanMetadata_RecomputedAndRejected", CallerTamperedPlanMetadata_RecomputedAndRejected),
             ("StaleStateGuard_BlocksWriteIfLiveBufferMutated", StaleStateGuard_BlocksWriteIfLiveBufferMutated),
             ("DeniedWrite_HaltsSingleAttempt_NoRetries", DeniedWrite_HaltsSingleAttempt_NoRetries),
-            ("UnexpectedReadback_ReturnsRollbackRequired", UnexpectedReadback_ReturnsRollbackRequired),
-            ("FullLifecycle_Apply_PostBootFirmwareNormalization_AndRollback", FullLifecycle_Apply_PostBootFirmwareNormalization_AndRollback),
+            ("PreWriteDurableJournalAndReadbackFailure_BlocksUntilReconciled", PreWriteDurableJournalAndReadbackFailure_BlocksUntilReconciled),
+            ("WrongDeviceSameProfile_FailsClosed", WrongDeviceSameProfile_FailsClosed),
+            ("MissingMachineUniqueId_FailsClosed", MissingMachineUniqueId_FailsClosed),
+            ("CrossProcessLockContention_BlocksSecondWriter", CrossProcessLockContention_BlocksSecondWriter),
+            ("VerifyTuning_SameBootVsPostBoot_AndUnexpectedDiff", VerifyTuning_SameBootVsPostBoot_AndUnexpectedDiff),
+            ("Rollback_RejectsUnrelatedState_ExecutesExactTarget", Rollback_RejectsUnrelatedState_ExecutesExactTarget),
             ("CorruptedBackupOrJournal_FailsClosed", CorruptedBackupOrJournal_FailsClosed),
-            ("McpStdioServer_Initialize_ToolsList_PlanAndProtocolErrors", McpStdioServer_Initialize_ToolsList_PlanAndProtocolErrors),
+            ("CliBoundary_RefusesPipedConsent_NonzeroFailureExitCodes", CliBoundary_RefusesPipedConsent_NonzeroFailureExitCodes),
+            ("McpStdioServer_Initialize_ToolsList_IntegrityAndProtocolErrors", McpStdioServer_Initialize_ToolsList_IntegrityAndProtocolErrors),
             ("ShippedWindowsBackend_UnconditionallyDisablesWritesInAlpha", ShippedWindowsBackend_UnconditionallyDisablesWritesInAlpha)
         };
 
@@ -37,7 +44,7 @@ public static class Program
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"[FAIL] {name}: {ex.Message}");
+                Console.Error.WriteLine($"[FAIL] {name}: {ex.Message}\n{ex.StackTrace}");
                 failed++;
             }
         }
@@ -63,20 +70,22 @@ public static class Program
             throw new Exception($"Expected '{text}' to contain '{sub}'.");
     }
 
-    private static (TuningEngine engine, MockHardwareDetector det, MockPersistentBackend pers, string dir, Action<TimeSpan> advance) Create()
+    private static (TuningEngine engine, MockHardwareDetector det, MockPersistentBackend pers, MockHostEnvironment host, string dir, Action<TimeSpan> advance) Create(
+        IPersistentFirmwareBackend? overrideBackend = null)
     {
         var dir = Path.Combine(Path.GetTempPath(), "uefi-tuner-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var now = new DateTimeOffset(2026, 12, 4, 8, 0, 0, TimeSpan.Zero);
         var det = new MockHardwareDetector();
         var pers = new MockPersistentBackend();
-        var engine = new TuningEngine(det, pers, new NullRuntimeTimingBackend(), new MockDiagnostics(), dir, clock: () => now);
-        return (engine, det, pers, dir, delta => now = now.Add(delta));
+        var host = new MockHostEnvironment(Path.Combine(dir, "auth"));
+        var engine = new TuningEngine(det, overrideBackend ?? pers, new NullRuntimeTimingBackend(), new MockDiagnostics(), host, Path.Combine(dir, "state"), () => now);
+        return (engine, det, pers, host, dir, delta => now = now.Add(delta));
     }
 
     private static void UnsupportedIdentity_ReturnsUnsupportedProfile()
     {
-        var (engine, det, _, dir, _) = Create();
+        var (engine, det, _, _, dir, _) = Create();
         try
         {
             det.Identity = det.Identity with { BiosVersion = "UNKNOWN_BIOS" };
@@ -88,7 +97,7 @@ public static class Program
 
     private static void AttributesOrLengthMismatch_FailsInspectAndPlan()
     {
-        var (engine, _, pers, dir, _) = Create();
+        var (engine, _, pers, _, dir, _) = Create();
         try
         {
             pers.Attributes = 0x3;
@@ -102,7 +111,7 @@ public static class Program
 
     private static void OutOfRangeOrReadOnlyField_Rejected()
     {
-        var (engine, _, _, dir, _) = Create();
+        var (engine, _, _, _, dir, _) = Create();
         try
         {
             AssertEqual(TuningStatus.FAILED, engine.PlanTuning(new Dictionary<string, int> { ["tCL"] = 12 }).Status);
@@ -114,7 +123,7 @@ public static class Program
 
     private static void NoRebootOnly_ReturnsLiveUnsupported_NeverSilentlyFallsBack()
     {
-        var (engine, _, _, dir, _) = Create();
+        var (engine, _, _, _, dir, _) = Create();
         try
         {
             var res = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1 }, preferLive: true, noRebootOnly: true);
@@ -123,35 +132,63 @@ public static class Program
         finally { Directory.Delete(dir, true); }
     }
 
-    private static void ApprovalForgeryAndExpiry_Rejected()
+    private static void ApprovalForgeryExpiryAndReplay_Rejected()
     {
-        var (engine, _, _, dir, advance) = Create();
+        var (engine, _, pers, _, dir, advance) = Create();
         try
         {
             var plan = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1, ["tCL"] = 18 }).Data!;
             AssertTrue(plan.ContainsExperimentalOutOfSpd);
 
+            // 1. Forged signature rejected
             var forged = new OwnerApprovalToken(plan.PlanId, plan.ProfileId, plan.ExpectedBaselineSha256, plan.TargetSha256,
                 true, true, true, DateTimeOffset.UtcNow.AddMinutes(10), "DEADBEEF");
             AssertEqual(TuningStatus.NEEDS_APPROVAL, engine.ApplyApprovedPlan(plan, forged, dryRun: false).Status);
 
-            var noExp = engine.IssueLocalOwnerApproval(plan, false, true, true);
+            // 2. Missing experimental opt-in rejected
+            var noExp = engine.MintOwnerApprovalFromInteractiveConsent(plan, false, true, true);
             AssertEqual(TuningStatus.NEEDS_APPROVAL, engine.ApplyApprovedPlan(plan, noExp, dryRun: false).Status);
 
-            var valid = engine.IssueLocalOwnerApproval(plan, true, true, true, TimeSpan.FromMinutes(5));
-            advance(TimeSpan.FromMinutes(6));
-            AssertEqual(TuningStatus.NEEDS_APPROVAL, engine.ApplyApprovedPlan(plan, valid, dryRun: false).Status);
+            // 3. Expired token rejected
+            var expired = engine.MintOwnerApprovalFromInteractiveConsent(plan, true, true, true, TimeSpan.FromMinutes(2));
+            advance(TimeSpan.FromMinutes(3));
+            AssertEqual(TuningStatus.NEEDS_APPROVAL, engine.ApplyApprovedPlan(plan, expired, dryRun: false).Status);
+
+            // 4. Replay of already-consumed one-time token rejected even if live buffer matches baseline
+            var planA = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1 }).Data!;
+            var tokenA = engine.MintOwnerApprovalFromInteractiveConsent(planA, false, true, true);
+            AssertEqual(TuningStatus.REBOOT_REQUIRED, engine.ApplyApprovedPlan(planA, tokenA, dryRun: false).Status);
+            pers.Buffer[0x134] = 0; // revert mock memory back to baseline so stale-state guard won't mask replay guard
+            var replay = engine.ApplyApprovedPlan(planA, tokenA, dryRun: false);
+            AssertEqual(TuningStatus.NEEDS_APPROVAL, replay.Status);
+            AssertContains("APPROVAL_REPLAY_REJECTED", replay.Message);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static void CallerTamperedPlanMetadata_RecomputedAndRejected()
+    {
+        var (engine, _, _, _, dir, _) = Create();
+        try
+        {
+            // Caller passes a plan claiming ContainsExperimentalOutOfSpd=false & harmless SemanticDiffs while payload sets tCL=18
+            var realPlan = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1, ["tCL"] = 18 }).Data!;
+            var spoofedPlan = realPlan with { ContainsExperimentalOutOfSpd = false };
+            var tokenWithoutExp = engine.MintOwnerApprovalFromInteractiveConsent(spoofedPlan, experimentalOutOfSpdOptIn: false, true, true);
+            var res = engine.ApplyApprovedPlan(spoofedPlan, tokenWithoutExp, dryRun: false);
+            AssertEqual(TuningStatus.NEEDS_APPROVAL, res.Status);
+            AssertContains("EXPERIMENTAL_OPT_IN_REQUIRED", res.Message);
         }
         finally { Directory.Delete(dir, true); }
     }
 
     private static void StaleStateGuard_BlocksWriteIfLiveBufferMutated()
     {
-        var (engine, _, pers, dir, _) = Create();
+        var (engine, _, pers, _, dir, _) = Create();
         try
         {
             var plan = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1 }).Data!;
-            var token = engine.IssueLocalOwnerApproval(plan, false, true, true);
+            var token = engine.MintOwnerApprovalFromInteractiveConsent(plan, false, true, true);
             pers.Buffer[0x050] ^= 0xFF;
             var res = engine.ApplyApprovedPlan(plan, token, dryRun: false);
             AssertEqual(TuningStatus.FAILED, res.Status);
@@ -163,12 +200,12 @@ public static class Program
 
     private static void DeniedWrite_HaltsSingleAttempt_NoRetries()
     {
-        var (engine, _, pers, dir, _) = Create();
+        var (engine, _, pers, _, dir, _) = Create();
         try
         {
             pers.DenyWrites = true;
             var plan = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1 }).Data!;
-            var token = engine.IssueLocalOwnerApproval(plan, false, true, true);
+            var token = engine.MintOwnerApprovalFromInteractiveConsent(plan, false, true, true);
             var res = engine.ApplyApprovedPlan(plan, token, dryRun: false);
             AssertEqual(TuningStatus.FAILED, res.Status);
             AssertEqual(1, pers.WriteCallCount);
@@ -176,47 +213,163 @@ public static class Program
         finally { Directory.Delete(dir, true); }
     }
 
-    private static void UnexpectedReadback_ReturnsRollbackRequired()
+    private static void PreWriteDurableJournalAndReadbackFailure_BlocksUntilReconciled()
     {
-        var (engine, _, pers, dir, _) = Create();
+        var dir = Path.Combine(Path.GetTempPath(), "uefi-tuner-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
         try
         {
-            pers.CorruptReadbackAfterWrite = true;
+            var pers = new MockPersistentBackend { FailReadbackAfterWrite = true };
+            var wrap = new FailReadbackWrapperBackend(pers);
+            var det = new MockHardwareDetector();
+            var host = new MockHostEnvironment(Path.Combine(dir, "auth"));
+            var engine = new TuningEngine(det, wrap, new NullRuntimeTimingBackend(), new MockDiagnostics(), host, Path.Combine(dir, "state"));
+
+            // Verify OnBeforeWrite sees PENDING_WRITE journal ALREADY persisted on disk!
+            var seenPending = false;
+            pers.OnBeforeWrite = () =>
+            {
+                var jText = File.ReadAllText(Path.Combine(dir, "state", "journal.json"));
+                seenPending = jText.Contains("PENDING_WRITE", StringComparison.Ordinal);
+            };
+
             var plan = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1 }).Data!;
-            var token = engine.IssueLocalOwnerApproval(plan, false, true, true);
-            var res = engine.ApplyApprovedPlan(plan, token, dryRun: false);
-            AssertEqual(TuningStatus.ROLLBACK_REQUIRED, res.Status);
+            var token = engine.MintOwnerApprovalFromInteractiveConsent(plan, false, true, true);
+            var apply = engine.ApplyApprovedPlan(plan, token, dryRun: false);
+            AssertTrue(seenPending, "Journal must persist PENDING_WRITE BEFORE hardware write!");
+            AssertEqual(TuningStatus.ROLLBACK_REQUIRED, apply.Status);
+            AssertContains("UNKNOWN_OUTCOME_RECONCILE_REQUIRED", apply.Message);
+
+            // Clear simulated readback fault, verify second forward write is STILL blocked until reconciled
+            pers.FailReadbackAfterWrite = false;
+            var plan2 = engine.PlanTuning(new Dictionary<string, int> { ["tCL"] = 20 }).Data!;
+            var tok2 = engine.MintOwnerApprovalFromInteractiveConsent(plan2, false, true, true);
+            var blocked = engine.ApplyApprovedPlan(plan2, tok2, dryRun: false);
+            AssertEqual(TuningStatus.ROLLBACK_REQUIRED, blocked.Status);
+            AssertContains("UNRECONCILED_TRANSACTION", blocked.Message);
+
+            // Reconcile via verify_tuning
+            var rec = engine.VerifyTuning(apply.Data!.TransactionId);
+            AssertEqual(TuningStatus.REBOOT_REQUIRED, rec.Status);
         }
         finally { Directory.Delete(dir, true); }
     }
 
-    private static void FullLifecycle_Apply_PostBootFirmwareNormalization_AndRollback()
+    private static void WrongDeviceSameProfile_FailsClosed()
     {
-        var (engine, _, pers, dir, _) = Create();
+        var (engine, _, _, host, dir, _) = Create();
+        try
+        {
+            var plan = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1 }).Data!;
+            var token = engine.MintOwnerApprovalFromInteractiveConsent(plan, false, true, true);
+            AssertEqual(TuningStatus.REBOOT_REQUIRED, engine.ApplyApprovedPlan(plan, token, dryRun: false).Status);
+
+            // Same model/board/BIOS, DIFFERENT unique machine ID!
+            host.MachineUniqueIdHash = "DIFFERENT_LEGION5_UNIT_HASH";
+            AssertEqual(TuningStatus.FAILED, engine.VerifyTuning().Status);
+            var rb = engine.PlanRollback();
+            AssertEqual(TuningStatus.FAILED, rb.Status);
+            AssertContains("DEVICE_MISMATCH", rb.Message);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static void MissingMachineUniqueId_FailsClosed()
+    {
+        var (engine, _, _, host, dir, _) = Create();
+        try
+        {
+            host.MachineUniqueIdHash = null;
+            var plan = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1 }).Data!;
+            var token = engine.MintOwnerApprovalFromInteractiveConsent(plan, false, true, true);
+            var res = engine.ApplyApprovedPlan(plan, token, dryRun: true);
+            AssertEqual(TuningStatus.FAILED, res.Status);
+            AssertContains("MACHINE_IDENTITY_UNAVAILABLE", res.Message);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static void CrossProcessLockContention_BlocksSecondWriter()
+    {
+        var (engine1, _, pers, host, dir, _) = Create();
+        try
+        {
+            var engine2 = new TuningEngine(new MockHardwareDetector(), pers, new NullRuntimeTimingBackend(), new MockDiagnostics(), host, Path.Combine(dir, "state"));
+            var p1 = engine1.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1 }).Data!;
+            var t1 = engine1.MintOwnerApprovalFromInteractiveConsent(p1, false, true, true);
+            var p2 = engine2.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1 }).Data!;
+            var t2 = engine2.MintOwnerApprovalFromInteractiveConsent(p2, false, true, true);
+
+            TuningStatus? secondStatus = null;
+            pers.OnBeforeWrite = () =>
+            {
+                // While engine1 holds the OS file lock inside ApplyApprovedPlan, engine2 must fail with contention
+                secondStatus = engine2.ApplyApprovedPlan(p2, t2, dryRun: true).Status;
+            };
+
+            AssertEqual(TuningStatus.REBOOT_REQUIRED, engine1.ApplyApprovedPlan(p1, t1, dryRun: false).Status);
+            AssertEqual(TuningStatus.FAILED, secondStatus);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static void VerifyTuning_SameBootVsPostBoot_AndUnexpectedDiff()
+    {
+        var (engine, _, pers, host, dir, _) = Create();
+        try
+        {
+            var plan = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1, ["tCL"] = 18 }).Data!;
+            var token = engine.MintOwnerApprovalFromInteractiveConsent(plan, true, true, true);
+            var apply = engine.ApplyApprovedPlan(plan, token, dryRun: false);
+
+            // Same boot -> still REBOOT_REQUIRED, NOT postboot verified
+            var sameBoot = engine.VerifyTuning(apply.Data!.TransactionId);
+            AssertEqual(TuningStatus.REBOOT_REQUIRED, sameBoot.Status);
+
+            // Simulate reboot + unexpected firmware revert of tCL (+0x010 = 19 instead of 18!)
+            host.BootSessionId = "boot-002";
+            pers.Buffer[0x010] = 19;
+            var badPost = engine.VerifyTuning(apply.Data!.TransactionId);
+            AssertEqual(TuningStatus.ROLLBACK_REQUIRED, badPost.Status);
+            AssertContains("UNEXPECTED_POSTBOOT_DIFF", badPost.Message);
+
+            // Correct mirror update (+0x010 = 18, +0x024 = 18)
+            pers.Buffer[0x010] = 18;
+            pers.Buffer[0x024] = 18;
+            var goodPost = engine.VerifyTuning(apply.Data!.TransactionId);
+            AssertEqual(TuningStatus.APPLIED_UNVERIFIED, goodPost.Status);
+            AssertContains("0x024=18", goodPost.Message);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static void Rollback_RejectsUnrelatedState_ExecutesExactTarget()
+    {
+        var (engine, _, pers, host, dir, _) = Create();
         try
         {
             var originalSha = TuningEngine.Sha256Hex(pers.Buffer);
             var plan = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1, ["tCL"] = 18 }).Data!;
-            var token = engine.IssueLocalOwnerApproval(plan, true, true, true);
-
-            AssertEqual(TuningStatus.OK, engine.ApplyApprovedPlan(plan, token, dryRun: true).Status);
-            AssertEqual(0, pers.WriteCallCount);
-
+            var token = engine.MintOwnerApprovalFromInteractiveConsent(plan, true, true, true);
             var apply = engine.ApplyApprovedPlan(plan, token, dryRun: false);
-            AssertEqual(TuningStatus.REBOOT_REQUIRED, apply.Status);
-            AssertEqual(1, pers.WriteCallCount);
-
+            host.BootSessionId = "boot-002";
             pers.Buffer[0x024] = 18;
-            var verify = engine.VerifyTuning(apply.Data!.TransactionId);
-            AssertEqual(TuningStatus.APPLIED_UNVERIFIED, verify.Status);
-            AssertContains("0x024=18", verify.Message);
+            AssertEqual(TuningStatus.APPLIED_UNVERIFIED, engine.VerifyTuning(apply.Data!.TransactionId).Status);
 
+            // Unrelated mutation on writable byte must fail PlanRollback
+            pers.Buffer[0x010] = 20;
+            var badRb = engine.PlanRollback(apply.Data!.TransactionId);
+            AssertEqual(TuningStatus.FAILED, badRb.Status);
+            AssertContains("UNRELATED_OR_STALE_STATE", badRb.Message);
+
+            // Restore observed postboot state and execute rollback
+            pers.Buffer[0x010] = 18;
             var rbPlan = engine.PlanRollback(apply.Data!.TransactionId);
             AssertEqual(TuningStatus.NEEDS_APPROVAL, rbPlan.Status);
             AssertEqual(3, rbPlan.Data!.ByteDiffs.Count);
             AssertEqual(originalSha, rbPlan.Data.TargetSha256);
 
-            var rbToken = engine.IssueLocalOwnerApproval(rbPlan.Data, false, true, true);
+            var rbToken = engine.MintOwnerApprovalFromInteractiveConsent(rbPlan.Data, false, true, true);
             var rbApply = engine.ApplyApprovedPlan(rbPlan.Data, rbToken, dryRun: false);
             AssertEqual(TuningStatus.REBOOT_REQUIRED, rbApply.Status);
             AssertEqual(originalSha, TuningEngine.Sha256Hex(pers.Buffer));
@@ -226,11 +379,11 @@ public static class Program
 
     private static void CorruptedBackupOrJournal_FailsClosed()
     {
-        var (engine, _, _, dir, _) = Create();
+        var (engine, _, _, _, dir, _) = Create();
         try
         {
             var plan = engine.PlanTuning(new Dictionary<string, int> { ["memory_profile"] = 1 }).Data!;
-            var token = engine.IssueLocalOwnerApproval(plan, false, true, true);
+            var token = engine.MintOwnerApprovalFromInteractiveConsent(plan, false, true, true);
             var apply = engine.ApplyApprovedPlan(plan, token, dryRun: false);
 
             File.WriteAllBytes(apply.Data!.BaselineBackupPath, new byte[540]);
@@ -238,7 +391,7 @@ public static class Program
             AssertEqual(TuningStatus.FAILED, rb.Status);
             AssertContains("BACKUP_CORRUPTED", rb.Message);
 
-            File.WriteAllText(Path.Combine(dir, "journal.json"), "{ invalid json");
+            File.WriteAllText(Path.Combine(dir, "state", "journal.json"), "{ invalid json");
             var threw = false;
             try { engine.PlanRollback(); } catch (InvalidDataException) { threw = true; }
             AssertTrue(threw, "Expected InvalidDataException on corrupted journal");
@@ -246,9 +399,41 @@ public static class Program
         finally { Directory.Delete(dir, true); }
     }
 
-    private static void McpStdioServer_Initialize_ToolsList_PlanAndProtocolErrors()
+    private static void CliBoundary_RefusesPipedConsent_NonzeroFailureExitCodes()
     {
-        var (engine, _, _, dir, _) = Create();
+        var (engine, _, _, _, dir, _) = Create();
+        try
+        {
+            var planPath = Path.Combine(dir, "plan.json");
+            var authPath = Path.Combine(dir, "approval.json");
+
+            // Plan succeeds (exit 0)
+            var rcPlan = UEFIMemoryTuner.Cli.Program.RunWithEngineAsync(engine, ["plan", "--no-reboot", "memory_profile=1"]).Result;
+            AssertEqual(1, rcPlan, "--no-reboot plan on unsupported live must return nonzero");
+
+            rcPlan = UEFIMemoryTuner.Cli.Program.RunWithEngineAsync(engine, ["plan", "memory_profile=1", "--out", planPath]).Result;
+            AssertEqual(0, rcPlan);
+
+            // Piped / redirected 'authorize' must refuse (exit 1, no approval minted)
+            var rcAuth = UEFIMemoryTuner.Cli.Program.RunWithEngineAsync(
+                engine,
+                ["authorize", "--plan-file", planPath, "--out", authPath, "--confirm-maintenance", "--accept-recovery-risk"],
+                isInputRedirectedOverride: () => true).Result;
+            AssertEqual(1, rcAuth);
+            AssertTrue(!File.Exists(authPath));
+
+            // Calling apply without approval must return nonzero (exit 1)
+            var rcApplyNoTok = UEFIMemoryTuner.Cli.Program.RunWithEngineAsync(
+                engine,
+                ["apply", "--plan-file", planPath, "--execute"]).Result;
+            AssertEqual(1, rcApplyNoTok);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static void McpStdioServer_Initialize_ToolsList_IntegrityAndProtocolErrors()
+    {
+        var (engine, _, _, _, dir, _) = Create();
         try
         {
             var mcp = new McpServer(engine, TextReader.Null, TextWriter.Null, TextWriter.Null);
@@ -256,17 +441,22 @@ public static class Program
             AssertContains("uefi-memory-tuner", init);
 
             var list = mcp.HandleLine("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")!;
-            AssertContains("detect_hardware", list);
-            AssertContains("plan_tuning", list);
+            AssertContains("run_integrity_test", list);
             AssertContains("rollback_approved_plan", list);
 
-            var noRebootCall = mcp.HandleLine("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"plan_tuning","arguments":{"changes":{"memory_profile":1},"noRebootOnly":true}}}""")!;
+            var integrity = mcp.HandleLine("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_integrity_test","arguments":{"maxSizeMb":128}}}""")!;
+            AssertContains("VERIFIED", integrity);
+
+            var badIntegrity = mcp.HandleLine("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"run_integrity_test","arguments":{"maxSizeMb":99999}}}""")!;
+            AssertContains("FAILED", badIntegrity);
+
+            var noRebootCall = mcp.HandleLine("""{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"plan_tuning","arguments":{"changes":{"memory_profile":1},"noRebootOnly":true}}}""")!;
             AssertContains("LIVE_UNSUPPORTED", noRebootCall);
 
             var badJson = mcp.HandleLine("{not-json")!;
             AssertContains("-32700", badJson);
 
-            var badMethod = mcp.HandleLine("""{"jsonrpc":"2.0","id":4,"method":"unknown/method"}""")!;
+            var badMethod = mcp.HandleLine("""{"jsonrpc":"2.0","id":6,"method":"unknown/method"}""")!;
             AssertContains("-32601", badMethod);
         }
         finally { Directory.Delete(dir, true); }

@@ -5,11 +5,22 @@ namespace UEFIMemoryTuner.Core.Backends;
 
 public sealed class SystemMemoryDiagnostics : IMemoryDiagnostics
 {
-    public IntegrityTestResult RunIntegrityTest(int maxSizeMb = 512)
+    public const int MinIntegrityMb = 64;
+    public const int MaxIntegrityMb = 2048;
+
+    public IntegrityTestResult RunIntegrityTest(int maxSizeMb = 512, long? availablePhysicalMb = null)
     {
+        var requested = maxSizeMb;
+        var bounded = Math.Clamp(maxSizeMb, MinIntegrityMb, MaxIntegrityMb);
+        if (availablePhysicalMb.HasValue)
+        {
+            var safeCap = (int)Math.Max(MinIntegrityMb, availablePhysicalMb.Value / 2);
+            bounded = Math.Min(bounded, safeCap);
+        }
+
         var sw = Stopwatch.StartNew();
-        const int chunkMb = 256;
-        var chunks = Math.Max(1, maxSizeMb / chunkMb);
+        const int chunkMb = 64;
+        var chunks = Math.Max(1, bounded / chunkMb);
         var perChunk = (long)chunkMb * 1024L * 1024L / 8L;
         var bufs = new ulong[chunks][];
         for (var c = 0; c < chunks; c++) bufs[c] = new ulong[perChunk];
@@ -69,12 +80,13 @@ public sealed class SystemMemoryDiagnostics : IMemoryDiagnostics
 
         sw.Stop();
         return new IntegrityTestResult(
+            requested,
             chunks * chunkMb,
             4,
             errors,
             Math.Round(sw.Elapsed.TotalSeconds, 2),
             errors == 0,
-            "Short user-mode integrity test is provisional only and does not prove long-term stability.");
+            "Short user-mode integrity test covers allocated non-paged user buffers only (bounded <= 50% available RAM); does NOT prove long-term hardware stability.");
     }
 
     public BenchmarkResult RunBenchmark(int warmups = 2, int repetitions = 7)
