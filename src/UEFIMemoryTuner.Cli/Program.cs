@@ -13,7 +13,7 @@ public static class Program
     {
         var engine = new TuningEngine(
             new WindowsHardwareDetector(),
-            new WindowsUefiPersistentBackend(enableCompiledWrite: false), // v0.1.0-alpha.1 read-only/dry-run alpha
+            new WindowsUefiPersistentBackend(), // v0.1.0-alpha.1: compiled writes unconditionally disabled
             new NullRuntimeTimingBackend(),
             new SystemMemoryDiagnostics());
 

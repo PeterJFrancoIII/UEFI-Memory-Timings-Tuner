@@ -10,15 +10,15 @@ namespace UEFIMemoryTuner.Core.Backends;
 /// </summary>
 public sealed class WindowsUefiPersistentBackend : IPersistentFirmwareBackend
 {
-    public bool IsWriteCompiledEnabled { get; }
-
     /// <summary>
-    /// In v0.1.0-alpha.1, compiled writes default to disabled (read-only/dry-run alpha)
-    /// until the compiled binary write/rollback path is separately hardware-qualified.
+    /// Unconditionally disabled in v0.1.0-alpha.1 (read-only / dry-run alpha).
+    /// Not togglable by CLI flags, MCP arguments, or environment variables.
+    /// Compiled writes will only be enabled in a future release after hardware qualification.
     /// </summary>
-    public WindowsUefiPersistentBackend(bool enableCompiledWrite = false)
+    public bool IsWriteCompiledEnabled => false;
+
+    public WindowsUefiPersistentBackend()
     {
-        IsWriteCompiledEnabled = enableCompiledWrite;
     }
 
     public UefiVariableReadResult ReadVariable(string name, string guid, int maxBufferSize = 4096)

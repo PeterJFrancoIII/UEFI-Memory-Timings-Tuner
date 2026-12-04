@@ -21,7 +21,8 @@ public static class Program
             ("UnexpectedReadback_ReturnsRollbackRequired", UnexpectedReadback_ReturnsRollbackRequired),
             ("FullLifecycle_Apply_PostBootFirmwareNormalization_AndRollback", FullLifecycle_Apply_PostBootFirmwareNormalization_AndRollback),
             ("CorruptedBackupOrJournal_FailsClosed", CorruptedBackupOrJournal_FailsClosed),
-            ("McpStdioServer_Initialize_ToolsList_PlanAndProtocolErrors", McpStdioServer_Initialize_ToolsList_PlanAndProtocolErrors)
+            ("McpStdioServer_Initialize_ToolsList_PlanAndProtocolErrors", McpStdioServer_Initialize_ToolsList_PlanAndProtocolErrors),
+            ("ShippedWindowsBackend_UnconditionallyDisablesWritesInAlpha", ShippedWindowsBackend_UnconditionallyDisablesWritesInAlpha)
         };
 
         var passed = 0;
@@ -269,5 +270,14 @@ public static class Program
             AssertContains("-32601", badMethod);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    private static void ShippedWindowsBackend_UnconditionallyDisablesWritesInAlpha()
+    {
+        var shipped = new WindowsUefiPersistentBackend();
+        AssertTrue(!shipped.IsWriteCompiledEnabled, "Shipped alpha backend must unconditionally disable writes.");
+        var res = shipped.WriteVariable("SaSetup", "{72c5e28c-7783-43a1-8767-fad73fccafa4}", new byte[540], 0x7);
+        AssertTrue(!res.Success, "Shipped alpha write must fail closed.");
+        AssertContains("COMPILED_WRITE_DISABLED_ALPHA", res.ErrorMessage ?? "");
     }
 }
