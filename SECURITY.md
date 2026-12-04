@@ -9,4 +9,4 @@
 6. **Unsigned Prerelease Disclosure:** `v0.1.0-alpha.1` binaries built via GitHub Actions are **unsigned**. Verify `SHA256SUMS.txt` against the GitHub Actions build log before running. Never disable Windows Defender or SmartScreen globally.
 
 ## Reporting a Vulnerability
-Please open a GitHub Security Advisory on `PeterJFrancoIII/UEFI-Memory-Tuner`. Do not include UEFI variable dumps, serial numbers, or credentials in public issues.
+Please open a GitHub Security Advisory on `PeterJFrancoIII/UEFI-Memory-Timings-Tuner`. Do not include UEFI variable dumps, serial numbers, or credentials in public issues.

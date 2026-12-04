@@ -1,7 +1,7 @@
 # Architecture
 
 ## Layered Design
-`UEFI-Memory-Tuner` uses a single shared C# / .NET 10 LTS core (`UEFIMemoryTuner.Core`) consumed by both the CLI and local stdio MCP server (`UEFIMemoryTuner.Cli`).
+`UEFI-Memory-Timings-Tuner` uses a single shared C# / .NET 10 LTS core (`UEFIMemoryTuner.Core`) consumed by both the CLI and local stdio MCP server (`UEFIMemoryTuner.Cli`).
 
 ```
 +-------------------------------------------------------------+
